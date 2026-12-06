@@ -183,3 +183,68 @@ Saída: execute npm run test:integration e relacione cada teste a uma linha da t
 Observação: na API, `PENDING → CANCELLED` é aceito (como a especificação manda), ao contrário da
 unidade `canTransition`. Pelo comportamento observado, a API não aplica a RN01, o que esconde esse defeito da unidade e
 expõe o defeito mais grave da RN04.
+
+---
+
+# Parte 3 — Testes unitários do frontend com IA generativa
+
+**Unidade testada:** componente `Users` (`frontend/src/components/Users.tsx`) — RF01, RF02,
+RF04, RF05, RF06 e RF07 (RF03 é o teste de referência).
+
+## 1. Tabela de casos (a partir de `docs/especificacao.md`)
+
+| # | Preparação (mock de `api.get`) | Ação do usuário | Resultado esperado | Técnica | Regra |
+|---|--------------------------------|-----------------|--------------------|---------|-------|
+| 1 | promessa que nunca resolve | — | "Carregando usuários..." visível | estado intermediário | RF01 |
+| 2 | 1 usuário | — | texto de carregamento some | transição | RF01 |
+| 3 | usuário com `tasks: []` | — | linha com nome, email e `0` | valor-limite | RF02 |
+| 4 | usuário sem o campo `tasks` | — | linha com `0` | inválido / ausente | RF02 |
+| 5 | usuário com 2 tarefas | — | linha com `2` | partição | RF02 |
+| 6 | 2 usuários | — | cada dado na linha do seu usuário | partição | RF02 |
+| 7 | 2 usuários | clicar "Adicionar Usuário" | Nome e Email vazios e botão "Criar" | partição | RF04 |
+| 8 | 2 usuários | abrir → "Cancelar" | formulário fechado | partição | RF05 |
+| 9 | 2 usuários | abrir → digitar → "Cancelar" → abrir | campos limpos | partição | RF05 |
+| 10–11 | 2 usuários | "Editar" na linha de cada um | campos com os dados da linha; botão "Atualizar" | partição (1ª e 2ª linha) | RF06 |
+| 12 | 2 usuários | "Editar" → "Cancelar" → "Adicionar Usuário" | campos vazios e botão "Criar" | transição entre modos | RF05 / RF06 |
+| 13–14 | 2 usuários | abrir formulário | Nome e Email localizáveis pelo rótulo | acessibilidade | RF07 |
+
+## 2. Prompt utilizado
+
+```
+Contexto: componente frontend/src/components/Users.tsx, requisitos RF01, RF02, RF04,
+RF05, RF06 e RF07 de docs/especificacao.md.
+Tarefa: escreva testes em frontend/tests/unit/Users.list.test.tsx (RF01, RF02) e
+frontend/tests/unit/Users.form.test.tsx (RF04 a RF07).
+Casos obrigatórios (definidos por mim): a tabela da seção 1.
+Restrições: siga o AGENTS.md. Use getByRole ou getByLabelText e userEvent; substitua a
+API com vi.spyOn(api, ...). Não altere src/. Se algum teste não puder passar sem alterar
+src/, interrompa e explique o motivo.
+Saída: execute npm test e relacione cada teste a uma linha da tabela.
+```
+
+## 3. Revisão do teste gerado
+
+| Problema encontrado no teste gerado | Ajuste solicitado ou realizado |
+|-------------------------------------|--------------------------------|
+| Risco de busca exata por rótulo falhar, pois os rótulos terminam em ":" (visto na Parte 2). | Localizadores por regex (`/^nome/i`, `/^email/i`). |
+| Sem `globals` no Vitest, o componente não é desmontado entre testes. | `afterEach(() => cleanup())` nos dois arquivos. |
+| Procurar a quantidade de tarefas por texto na página toda poderia casar com outro elemento. | Busca da célula (`getByRole('cell')`) dentro da linha do usuário. |
+| Os testes usam `closest('tr')` para chegar à linha, um acesso à estrutura do HTML. | Mantido: mesmo padrão do teste de referência de RF02 do professor. |
+
+## 4. Resultados
+
+- Testes novos: 14, todos aprovados. Suíte do frontend (`npm test`): 19 testes, 18 aprovados, 1 falha esperada (`it.fails` do RF09, Parte 2), 0 reprovados.
+- Cobertura de linhas de `Users.tsx` só com os testes unitários: 66,66 % (36/54; branches 71,42 %). O que fica de fora é envio e exclusão (linhas 56–69, 80–86 e 173), fora dos requisitos desta parte; o envio é coberto pela integração (RF08/RF09).
+
+### Sabotagem 
+
+| # | Sabotagem em `Users.tsx` | Regra | Detectada? | Testes que falharam |
+|---|--------------------------|-------|------------|---------------------|
+| S1 | Remover `setShowForm(false)` de `handleCancel` | RF05 | Sim | `fecha o formulário ao clicar em "Cancelar"` |
+| S2 | Trocar "Criar" por "Salvar" | RF04 | Sim | 4: RF04, RF05/RF06 e 2 de integração (RF08, RF09) |
+| S3 | Trocar `user.tasks?.length \|\| 0` por `1` | RF02 | Sim | 5: 4 casos de RF02 e 1 de integração |
+| S4 | Alterar a mensagem de erro de carregamento | RF03 | Sim | `exibe mensagem de erro quando a API falha` |
+
+## 5. Defeitos encontrados (divergências entre especificação e código)
+
+Nenhum em RF01, RF02, RF04, RF05, RF06 e RF07.
