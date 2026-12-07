@@ -248,3 +248,73 @@ Saída: execute npm test e relacione cada teste a uma linha da tabela.
 ## 5. Defeitos encontrados (divergências entre especificação e código)
 
 Nenhum em RF01, RF02, RF04, RF05, RF06 e RF07.
+
+---
+
+# Parte 4 — Testes E2E (Playwright) com IA generativa
+
+**Jornadas:** J03, J04, J05, J06 (obrigatórias), J07 e J08 (complementares). J01 e J02 são os
+testes de referência. Aplicação completa em `docker compose`.
+
+## 1. Tabela de casos (a partir de `docs/especificacao.md`)
+
+| # | Jornada | Preparação (API) | Passos do usuário | Resultado visível | Após recarregar |
+|---|---------|------------------|-------------------|-------------------|-----------------|
+| 1 | J03 | usuário com nome e email únicos | Editar → alterar nome → Atualizar | linha com o novo nome; anterior some | idem |
+| 2 | J04 | usuário único | Excluir → confirmar | linha removida | usuário não aparece |
+| 3 | J04 (alternativa) | usuário único | Excluir → cancelar | linha permanece | usuário aparece |
+| 4 | J05 | — | Adicionar Categoria → Nome, Descrição → Criar | formulário fecha; linha aparece | categoria aparece |
+| 5 | J05 | categoria única | Editar → alterar nome → Atualizar | novo nome | novo aparece; anterior não |
+| 6 | J05 | categoria única | Excluir → confirmar | linha removida | categoria não aparece |
+| 7 | J05 (alternativa) | categoria única | Excluir → cancelar | linha permanece | categoria aparece |
+| 8 | J06 | usuário, categoria e 1 tarefa | Excluir → confirmar | mensagem de erro; linha permanece | categoria aparece |
+| 9 | J07 | usuário com email X | cadastrar outro com email X | "Email já cadastrado" | — |
+| 10 | J08 | tarefa `COMPLETED` | Editar → Status "Pendente" → Atualizar | alteração recusada | status `COMPLETED` |
+
+## 2. Prompt utilizado
+
+```
+Contexto: jornadas J03 a J08 de docs/especificacao.md. A aplicação está em execução
+(docker compose).
+Tarefa: escreva os testes E2E em frontend/tests/e2e/ (UsersEdit, UsersDelete,
+UsersDuplicate, Categories e Tasks .e2e.spec.ts).
+Casos obrigatórios (definidos por mim): a tabela da seção 1.
+Restrições: siga o AGENTS.md (seção Testes E2E). Use a fixture dados, getByRole/getByLabel
+e page.once('dialog'). Sem waitForTimeout. Não altere src/ nem a configuração. Teste que
+segue a jornada e falha por defeito é marcado com test.fail().
+Saída: execute npm run test:e2e e relacione cada teste a uma linha da tabela.
+```
+
+## 3. Revisão do teste gerado
+
+| Problema ou risco na escrita do teste | Ajuste realizado |
+|----------------------------------------|------------------|
+| Verificar ausência logo após `reload()` passaria com a lista ainda carregando (falso positivo). | Antes de verificar a ausência, o teste espera o botão "Adicionar ..." (só aparece após o carregamento). |
+| Em `test.fail()`, esperar um rótulo inexistente com `fill` estouraria o tempo do teste (timeout não conta como falha esperada). | `expect(getByLabel(...)).toBeVisible()` antes de preencher, falhando na asserção. |
+| Telas de Categorias e Tarefas sem rótulos associados: daria para contornar com seletor por posição. | Não contornado: mantido `getByLabel`, teste marcado com `test.fail()` e defeito registrado. Efeito colateral: o restante dessas jornadas (J05 criar/editar e J08) não é exercitado até o defeito ser corrigido. |
+| No teste de referência J02 (do professor), `registrarUsuarioPorEmail` roda logo após o clique, antes de o `POST` terminar: o usuário criado não é excluído e se acumula no banco. | Não alterado (arquivo de referência). Os testes novos criam os dados pela API; no cadastro de categoria (J05), o registro para limpeza foi movido para depois de o formulário fechar. |
+
+## 4. Resultados
+
+- `npm run test:e2e`: 14 testes (4 de referência e 10 novos); 10 passam, 4 falhas esperadas (`test.fail`), 0 reprovados.
+- Estabilidade (`npx playwright test --repeat-each=5`): 70 execuções, 0 falhas inesperadas.
+
+### Sabotagem controlada (uma por vez, desfeita com `git restore`)
+
+| # | Sabotagem | Arquivo | Jornada | Detectada? | Teste que falhou |
+|---|-----------|---------|---------|------------|------------------|
+| S1 | Remover `fetchUsers()` após salvar | `Users.tsx` | J02, J03 | Sim | os dois testes de J02 e J03 |
+| S2 | Trocar o texto do link "Categorias" | `App.tsx` | J01 | Sim | `leva do Dashboard à tela de Categorias` |
+| S3 | Ignorar o resultado do `window.confirm` | `Users.tsx` | J04 (alternativa) | Sim | `mantém o usuário quando a confirmação é cancelada` |
+| S4 | Remover a checagem `canDeleteCategory` | `categoryController.ts` | J06 | Sim | `exibe erro e mantém a categoria que possui tarefas` |
+
+## 5. Defeitos encontrados (divergências entre especificação e aplicação)
+
+| Regra | Comportamento especificado | Comportamento observado | Teste que evidencia |
+|-------|----------------------------|-------------------------|---------------------|
+| RNF01 (Categorias) | campos localizáveis pelo rótulo | `<label>` sem associação com o campo | `Categories.e2e.spec.ts`, cadastro e edição (J05) |
+| RNF01 (Tarefas) | campos localizáveis pelo rótulo | idem | `Tasks.e2e.spec.ts` (J08) |
+| RF09 / J07 | "Email já cadastrado" | "Erro ao salvar usuário" | `UsersDuplicate.e2e.spec.ts` |
+
+A recusa de `COMPLETED → PENDING` (J08 / API05) não chega a ser exercitada aqui por causa do
+RNF01; o defeito da API já está registrado na Parte 2.
